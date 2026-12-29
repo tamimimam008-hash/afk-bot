@@ -1,16 +1,16 @@
 # AFK Bot
 
-A basic Minecraft AFK/mining bot for Tamim Bhai (Zipp_404) on the
+A basic Minecraft AFK/digging bot for Tamim Bhai (Zipp_404) on the
 HavenCraft server, controlled from a private Discord server's
 `#bot-panel` channel.
 
-The bot stands AFK in game and can mine a stone farm continuously. It
+The bot stands AFK in game and can dig a stone farm continuously. It
 reconnects automatically if the connection drops (internet error, kick,
-server restart) and keeps retrying until it is back in game. If mining
-was ON when it disconnected, mining resumes automatically after rejoin
-and login — nobody has to send the command again. Mining only stops
+server restart) and keeps retrying until it is back in game. If digging
+was ON when it disconnected, digging resumes automatically after rejoin
+and login — nobody has to send the command again. Digging only stops
 when it is explicitly toggled off. (A full process restart resets
-mining to OFF.)
+digging to OFF.)
 
 ## Discord panel
 
@@ -26,7 +26,7 @@ Special commands:
 
 | Command | What it does |
 | --- | --- |
-| `!mine` | Toggle mining on/off (confirm reply both ways) |
+| `!dig` | Toggle digging on/off (confirm reply both ways) |
 | `!drop all` | Drop the whole inventory in the facing direction |
 | `!p` or `playerlist` | Online players card (auto-deletes after 1 minute) |
 | `!s` or `status` | Status card with position, health, hunger, nearby players/entities and the bot's inventory (auto-deletes after 1 minute) |
@@ -40,18 +40,18 @@ else is silently ignored.
 
 | /msg command | What it does |
 | --- | --- |
-| `mine` | Start mining, replies `mining start` |
-| `mining stop` | Stop mining, replies `mining stop` |
+| `dig` | Start digging, replies `digging start` |
+| `digging stop` | Stop digging, replies `digging stop` |
 | `drop all` | Drop everything, replies `All items dropped.` |
 
-## Mining behaviour
+## Digging behaviour
 
 On start the bot auto-equips the best pickaxe in its inventory, snaps
 its facing to the nearest cardinal direction, aims at the centre of
 the block directly in front at eye level (the second block), and digs
 it continuously as it regenerates — ideal for a stone farm. If the
-inventory fills up while mining, cobblestone/stone stacks are dropped
-in the facing direction and mining continues; pickaxes, tools and
+inventory fills up while digging, cobblestone/stone stacks are dropped
+in the facing direction and digging continues; pickaxes, tools and
 armor are never dropped that way.
 
 ### Pickaxe repair (Mending required)
@@ -60,21 +60,21 @@ The pickaxe **must have the Mending enchantment**, and its inventory
 should be stocked with **XP bottles** (`experience_bottle`). One
 pickaxe plus bottles is all it needs — no spare pickaxes.
 
-When the pickaxe's remaining durability falls to **15**, mining pauses
+When the pickaxe's remaining durability falls to **15**, digging pauses
 and the bot repairs it: it throws XP bottles at its feet in batches of
 5, re-equipping the pickaxe after each batch so Mending absorbs the XP
 into it, and keeps going until the pickaxe is fully repaired. Then it
-re-aims and mining resumes automatically. If the bot rejoins after a
-disconnect with durability already low, it repairs first, then mines.
+re-aims and digging resumes automatically. If the bot rejoins after a
+disconnect with durability already low, it repairs first, then digs.
 
 Safeguards — the pickaxe is never allowed to break:
 
 - If durability does not increase after the first batch of bottles
   (the pickaxe probably has no Mending), the bot stops wasting
-  bottles, turns mining OFF, and mentions Tamim in #general-chat.
+  bottles, turns digging OFF, and mentions Tamim in #general-chat.
 - If XP bottles run out before full repair but durability is back
-  above 15, mining resumes. Next time durability hits 15 with no
-  bottles left, mining turns OFF and Tamim is mentioned in #general-chat
+  above 15, digging resumes. Next time durability hits 15 with no
+  bottles left, digging turns OFF and Tamim is mentioned in #general-chat
   to refill bottles.
 
 Note: Mending repairs a random damaged held/worn item, so Mending

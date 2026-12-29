@@ -1,5 +1,5 @@
 'use strict'
-// AFK bot — basic Minecraft AFK/mining bot for Tamim Bhai (Zipp_404) on
+// AFK bot — basic Minecraft AFK/digging bot for Tamim Bhai (Zipp_404) on
 // HavenCraft, controlled from a private Discord server's #bot-panel.
 //
 // Built from the proven Madara_1ea lifecycle (AuthMe login, Render health
@@ -14,24 +14,24 @@
 //     there goes to game chat exactly as typed, so "/rtp" (or any slash
 //     command) runs as an in-game command. The panel has NO user
 //     allowlist — the Discord server is private.
-//   - Special Discord commands: !mine (toggle mining), !drop all,
+//   - Special Discord commands: !dig (toggle digging), !drop all,
 //     !p / playerlist and !s / status cards (status also shows the
 //     bot's inventory; cards auto-delete after 1 minute).
 //   - In-game /msg commands, ONLY from Zipp_404 and razzzi:
-//     "mine" -> start ("mining start" reply), "mining stop" -> stop,
+//     "dig" -> start ("digging start" reply), "digging stop" -> stop,
 //     "drop all" -> drop everything ("All items dropped." reply).
-//   - Mining: snap to the nearest cardinal facing, aim at the centre of
+//   - Digging: snap to the nearest cardinal facing, aim at the centre of
 //     the block in front at eye level (second block), dig continuously
 //     as it regenerates. Best pickaxe auto-equipped. If the inventory
 //     fills, cobblestone/stone is dropped in the facing direction and
-//     mining continues; tools and armor are never dropped that way.
+//     digging continues; tools and armor are never dropped that way.
 //   - Pickaxe repair: the pickaxe must have MENDING. When its remaining
-//     durability falls to 15, mining pauses and the bot throws XP
+//     durability falls to 15, digging pauses and the bot throws XP
 //     bottles (experience_bottle) at its feet in small batches,
 //     re-equipping the pickaxe after each batch so Mending absorbs the
-//     XP into it, until fully repaired — then mining resumes by itself.
+//     XP into it, until fully repaired — then digging resumes by itself.
 //     If repair does not work (no Mending) or the XP bottles run out
-//     with durability still low, mining stops and Tamim is mentioned in
+//     with durability still low, digging stops and Tamim is mentioned in
 //     the Discord panel. The pickaxe is never allowed to break.
 //
 // Configuration: everything is hardcoded below EXCEPT three secrets /
@@ -50,7 +50,7 @@ const {
   parsePrivateMessage,
   relayDecision,
   snapToCardinal,
-  miningTargetPos,
+  diggingTargetPos,
   pickaxeTier,
   remainingDurability
 } = require('./lib/panel-commands')
@@ -184,14 +184,14 @@ function startBot () {
     // retry login a few times in case the auth plugin was slow
     setTimeout(sendLogin, 12000)
     setTimeout(sendLogin, 25000)
-    // Mining state survives reconnects: if it was left ON, resume after
+    // Digging state survives reconnects: if it was left ON, resume after
     // spawn + login. The login-success message resumes it early (see the
     // messagestr handler); this timer is the fallback in case that
     // message format is not recognised.
-    if (miningOn) {
-      log('Mining was ON before disconnect — will resume after login.')
+    if (diggingOn) {
+      log('Digging was ON before disconnect — will resume after login.')
       setTimeout(() => {
-        if (bot === thisBot) resumeMiningIfWanted('spawn fallback timer')
+        if (bot === thisBot) resumeDiggingIfWanted('spawn fallback timer')
       }, 20000)
     }
   })
@@ -247,9 +247,9 @@ function startBot () {
         log('Server asked for login (raw), sending command...')
         setTimeout(sendLogin, 1500)
       }
-      // AuthMe login completed -> resume mining if it was left ON.
+      // AuthMe login completed -> resume digging if it was left ON.
       if (/successfully logged|logged in successfully|you are now logged/i.test(s)) {
-        resumeMiningIfWanted('AuthMe login')
+        resumeDiggingIfWanted('AuthMe login')
       }
       // relay -> Discord, with the sender's in-game name when known
       const out = senderName ? `<${senderName}> ${s}` : prettyRelay(s)
@@ -285,18 +285,18 @@ function scheduleReconnect () {
   setTimeout(() => { reconnectScheduled = false; startBot() }, delay)
 }
 
-/* ---------- mining ---------- */
-// Stone-farm mining: face a cardinal direction, dig the block in front at
+/* ---------- digging ---------- */
+// Stone-farm digging: face a cardinal direction, dig the block in front at
 // eye level (the second block) over and over as it regenerates.
-// The mining on/off STATE lives outside the mineflayer connection, so it
-// survives disconnects: if mining was ON and the bot drops (internet
-// error, kick, server restart), it automatically resumes mining after
-// rejoin + AuthMe login, with nobody sending the command again. Mining
+// The digging on/off STATE lives outside the mineflayer connection, so it
+// survives disconnects: if digging was ON and the bot drops (internet
+// error, kick, server restart), it automatically resumes digging after
+// rejoin + AuthMe login, with nobody sending the command again. Digging
 // turns off only when explicitly toggled off. A full process restart
 // resets it to OFF (expected).
-let miningOn = false
-let miningGeneration = 0 // bumped on every stop/start/disconnect so stale loops exit
-let miningLoopFor = null // the bot instance the current loop is running on
+let diggingOn = false
+let diggingGeneration = 0 // bumped on every stop/start/disconnect so stale loops exit
+let diggingLoopFor = null // the bot instance the current loop is running on
 
 async function equipBestPickaxe () {
   if (!bot || !bot.inventory) return false
@@ -311,10 +311,10 @@ async function equipBestPickaxe () {
   if (!best) return heldTier > 0
   try {
     await bot.equip(best, 'hand')
-    log(`Mining: equipped ${best.name}.`)
+    log(`Digging: equipped ${best.name}.`)
     return true
   } catch (e) {
-    log('Mining: pickaxe equip failed: ' + e.message)
+    log('Digging: pickaxe equip failed: ' + e.message)
     return false
   }
 }
@@ -339,8 +339,8 @@ async function tossStacksFacing (items, yaw) {
   return tossed
 }
 
-// Inventory full while mining: throw away cobblestone/stone only, keep
-// mining. Pickaxes, tools and armor are never touched here.
+// Inventory full while digging: throw away cobblestone/stone only, keep
+// digging. Pickaxes, tools and armor are never touched here.
 async function dropStoneOverflow (yaw) {
   if (!bot || !bot.inventory) return
   let empty = 1
@@ -350,11 +350,11 @@ async function dropStoneOverflow (yaw) {
     (it) => it.name === 'cobblestone' || it.name === 'stone'
   )
   if (!stone.length) {
-    log('Mining: inventory full but no cobblestone/stone to drop.')
+    log('Digging: inventory full but no cobblestone/stone to drop.')
     return
   }
   const tossed = await tossStacksFacing(stone, yaw)
-  log(`Mining: inventory was full, dropped ${tossed} cobblestone/stone stack(s).`)
+  log(`Digging: inventory was full, dropped ${tossed} cobblestone/stone stack(s).`)
 }
 
 // Mention Tamim in #general-chat (repair problems only) — the panel is
@@ -379,16 +379,16 @@ function findXpBottle () {
   ) || null
 }
 
-// XP-bottle pickaxe repair. Called between digs (top of every mining
+// XP-bottle pickaxe repair. Called between digs (top of every digging
 // pass, so a resume after reconnect repairs before the first dig when
 // durability is already low). Returns:
-//   'ok'       — no repair needed, keep mining
-//   'repaired' — fully repaired, keep mining
+//   'ok'       — no repair needed, keep digging
+//   'repaired' — fully repaired, keep digging
 //   'resumed'  — bottles ran out but durability is back above the
-//                trigger, keep mining (next low point will stop it)
-//   'stop'     — mining has been turned OFF and Tamim mentioned
+//                trigger, keep digging (next low point will stop it)
+//   'stop'     — digging has been turned OFF and Tamim mentioned
 //   'aborted'  — toggled off / disconnected mid-repair; loop must exit
-//                (mining state itself is untouched, so a reconnect
+//                (digging state itself is untouched, so a reconnect
 //                resume still works and will repair first)
 async function repairPickaxeIfNeeded (generation, thisBot) {
   const pickaxe = heldPickaxe()
@@ -397,25 +397,25 @@ async function repairPickaxeIfNeeded (generation, thisBot) {
   if (start === null || start > REPAIR_TRIGGER_DURABILITY) return 'ok'
   const max = pickaxe.maxDurability
   const aborted = () =>
-    !miningOn || generation !== miningGeneration || bot !== thisBot || !bot.entity
-  log(`Mining: pickaxe durability ${start}/${max} — pausing to repair with XP bottles.`)
+    !diggingOn || generation !== diggingGeneration || bot !== thisBot || !bot.entity
+  log(`Digging: pickaxe durability ${start}/${max} — pausing to repair with XP bottles.`)
   let bottlesThrown = 0
   let lastDurability = start
   let firstBatchChecked = false
   let noGainBatches = 0
   while (true) {
     if (aborted()) {
-      log('Mining: pickaxe repair aborted (toggle-off or disconnect).')
+      log('Digging: pickaxe repair aborted (toggle-off or disconnect).')
       return 'aborted'
     }
     if (!findXpBottle()) {
       const d = remainingDurability(pickaxe)
       if (d !== null && d > REPAIR_TRIGGER_DURABILITY) {
-        log(`Mining: XP bottles finished but pickaxe durability is ${d}/${max} — resuming mining.`)
+        log(`Digging: XP bottles finished but pickaxe durability is ${d}/${max} — resuming digging.`)
         return 'resumed'
       }
-      mentionTamim('⛏️ All XP bottles are finished. Pickaxe durability is now 15 and mining has stopped.')
-      stopMining('xp-bottles-finished')
+      mentionTamim('⛏️ All XP bottles are finished. Pickaxe durability is now 15 and digging has stopped.')
+      stopDigging('xp-bottles-finished')
       return 'stop'
     }
     // Throw one batch of bottles at the bot's feet. The bottle has to be
@@ -424,14 +424,14 @@ async function repairPickaxeIfNeeded (generation, thisBot) {
     let thrownThisBatch = 0
     while (thrownThisBatch < REPAIR_BATCH_BOTTLES) {
       if (aborted()) {
-        log('Mining: pickaxe repair aborted (toggle-off or disconnect).')
+        log('Digging: pickaxe repair aborted (toggle-off or disconnect).')
         return 'aborted'
       }
       const bottle = findXpBottle()
       if (!bottle) break
       if (!bot.heldItem || bot.heldItem.name !== XP_BOTTLE_NAME) {
         try { await bot.equip(bottle, 'hand') } catch (e) {
-          log('Mining: XP bottle equip failed: ' + e.message)
+          log('Digging: XP bottle equip failed: ' + e.message)
           break
         }
       }
@@ -440,7 +440,7 @@ async function repairPickaxeIfNeeded (generation, thisBot) {
       try {
         bot.activateItem()
       } catch (e) {
-        log('Mining: XP bottle throw failed: ' + e.message)
+        log('Digging: XP bottle throw failed: ' + e.message)
         break
       }
       thrownThisBatch++
@@ -450,16 +450,16 @@ async function repairPickaxeIfNeeded (generation, thisBot) {
     if (!thrownThisBatch) {
       // Could not throw at all (equip/throw errors) — treat like a
       // failed repair rather than looping forever or breaking the pick.
-      mentionTamim('⛏️ Pickaxe repair is not working — XP bottles could not be thrown. Mining has stopped so the pickaxe does not break.')
-      stopMining('pickaxe-repair-failed')
+      mentionTamim('⛏️ Pickaxe repair is not working — XP bottles could not be thrown. Digging has stopped so the pickaxe does not break.')
+      stopDigging('pickaxe-repair-failed')
       return 'stop'
     }
     try { await bot.equip(pickaxe, 'hand') } catch (e) {
-      log('Mining: pickaxe re-equip after XP bottles failed: ' + e.message)
+      log('Digging: pickaxe re-equip after XP bottles failed: ' + e.message)
     }
     await sleep(repairTiming.absorbWaitMs)
     if (aborted()) {
-      log('Mining: pickaxe repair aborted (toggle-off or disconnect).')
+      log('Digging: pickaxe repair aborted (toggle-off or disconnect).')
       return 'aborted'
     }
     let d = remainingDurability(pickaxe)
@@ -469,7 +469,7 @@ async function repairPickaxeIfNeeded (generation, thisBot) {
       // deciding the repair is not working.
       await sleep(repairTiming.recheckWaitMs)
       if (aborted()) {
-        log('Mining: pickaxe repair aborted (toggle-off or disconnect).')
+        log('Digging: pickaxe repair aborted (toggle-off or disconnect).')
         return 'aborted'
       }
       d = remainingDurability(pickaxe)
@@ -480,15 +480,15 @@ async function repairPickaxeIfNeeded (generation, thisBot) {
       firstBatchChecked = true
       if (!gained && bottlesThrown >= REPAIR_BATCH_BOTTLES) {
         // No durability back after the first batch: the pickaxe most
-        // likely has no Mending. Stop wasting bottles, stop mining so
+        // likely has no Mending. Stop wasting bottles, stop digging so
         // the pickaxe cannot break, and tell Tamim.
-        mentionTamim('⛏️ Pickaxe repair is not working — durability did not increase after throwing XP bottles. The pickaxe may not have Mending. Mining has stopped so the pickaxe does not break.')
-        stopMining('pickaxe-repair-failed')
+        mentionTamim('⛏️ Pickaxe repair is not working — durability did not increase after throwing XP bottles. The pickaxe may not have Mending. Digging has stopped so the pickaxe does not break.')
+        stopDigging('pickaxe-repair-failed')
         return 'stop'
       }
     }
     if (d >= max) {
-      log(`Mining: pickaxe fully repaired (${d}/${max}) using ${bottlesThrown} XP bottle(s). Resuming mining.`)
+      log(`Digging: pickaxe fully repaired (${d}/${max}) using ${bottlesThrown} XP bottle(s). Resuming digging.`)
       return 'repaired'
     }
     if (gained) {
@@ -496,19 +496,19 @@ async function repairPickaxeIfNeeded (generation, thisBot) {
     } else if (++noGainBatches >= 2 && findXpBottle()) {
       // Durability stopped rising below full (XP going elsewhere?) —
       // stop instead of wasting every bottle.
-      mentionTamim('⛏️ Pickaxe repair is not working — durability stopped increasing before the pickaxe was full. Mining has stopped so the pickaxe does not break.')
-      stopMining('pickaxe-repair-failed')
+      mentionTamim('⛏️ Pickaxe repair is not working — durability stopped increasing before the pickaxe was full. Digging has stopped so the pickaxe does not break.')
+      stopDigging('pickaxe-repair-failed')
       return 'stop'
     }
     lastDurability = d
-    log(`Mining: repairing pickaxe — durability ${d}/${max} after ${bottlesThrown} XP bottle(s).`)
+    log(`Digging: repairing pickaxe — durability ${d}/${max} after ${bottlesThrown} XP bottle(s).`)
   }
 }
 
-async function miningLoop (generation) {
+async function diggingLoop (generation) {
   const thisBot = bot
   await equipBestPickaxe()
-  while (miningOn && generation === miningGeneration && bot === thisBot && bot.entity) {
+  while (diggingOn && generation === diggingGeneration && bot === thisBot && bot.entity) {
     try {
       // Pickaxe durability check between digs, before anything else this
       // pass: at 15 or below, pause and XP-bottle repair (see above).
@@ -520,7 +520,7 @@ async function miningLoop (generation) {
       // Re-snap every pass: if something turned the bot (TP, knockback),
       // it straightens back to the nearest cardinal direction.
       const { yaw, step } = snapToCardinal(bot.entity.yaw)
-      const target = miningTargetPos(bot.entity.position, step)
+      const target = diggingTargetPos(bot.entity.position, step)
       const feet = bot.entity.position.floored()
       const block = bot.blockAt(feet.offset(target.x - feet.x, target.y - feet.y, target.z - feet.z))
       if (!block || block.name === 'air' || block.name === 'cave_air' || block.name === 'void_air') {
@@ -539,7 +539,7 @@ async function miningLoop (generation) {
       } else {
         await sleep(300)
       }
-      if (miningOn && generation === miningGeneration) {
+      if (diggingOn && generation === diggingGeneration) {
         await dropStoneOverflow(yaw)
       }
     } catch (e) {
@@ -548,60 +548,60 @@ async function miningLoop (generation) {
       await sleep(300)
     }
   }
-  if (miningLoopFor === thisBot) miningLoopFor = null
-  log('Mining loop ended.')
+  if (diggingLoopFor === thisBot) diggingLoopFor = null
+  log('Digging loop ended.')
 }
 
-// Launch the digging loop on the current connection, if mining is wanted
+// Launch the digging loop on the current connection, if digging is wanted
 // and a loop is not already running on this bot instance. The loop itself
 // re-snaps the cardinal facing and re-equips the best pickaxe, so a resume
 // after reconnect needs nothing else.
-function launchMiningLoop () {
-  if (!miningOn || !bot || !bot.entity) return false
-  if (miningLoopFor === bot) return true // already running on this connection
-  miningLoopFor = bot
-  miningGeneration++
-  miningLoop(miningGeneration).catch((e) => log('Mining loop error: ' + e.message))
+function launchDiggingLoop () {
+  if (!diggingOn || !bot || !bot.entity) return false
+  if (diggingLoopFor === bot) return true // already running on this connection
+  diggingLoopFor = bot
+  diggingGeneration++
+  diggingLoop(diggingGeneration).catch((e) => log('Digging loop error: ' + e.message))
   return true
 }
 
-// Called after spawn + AuthMe login on a (re)join: if mining was left ON,
+// Called after spawn + AuthMe login on a (re)join: if digging was left ON,
 // resume it automatically.
-function resumeMiningIfWanted (reason) {
-  if (!miningOn) return false
-  if (launchMiningLoop()) {
-    log(`Mining resumed automatically (${reason}).`)
+function resumeDiggingIfWanted (reason) {
+  if (!diggingOn) return false
+  if (launchDiggingLoop()) {
+    log(`Digging resumed automatically (${reason}).`)
     return true
   }
   return false
 }
 
-// Connection lost: kill the digging loop but KEEP the mining state, so
+// Connection lost: kill the digging loop but KEEP the digging state, so
 // the next join resumes it. Only an explicit toggle-off clears the state.
 function handleDisconnect () {
-  miningGeneration++
-  miningLoopFor = null
-  if (miningOn) {
-    log('Disconnected while mining was ON — mining state kept, will resume after rejoin + login.')
+  diggingGeneration++
+  diggingLoopFor = null
+  if (diggingOn) {
+    log('Disconnected while digging was ON — digging state kept, will resume after rejoin + login.')
   }
 }
 
-function startMining (source) {
+function startDigging (source) {
   if (!bot || !bot.entity) return false
-  const wasOn = miningOn
-  miningOn = true
-  if (!wasOn) log(`Mining started (${source}).`)
-  launchMiningLoop()
-  return true // already mining is still a success for replies
+  const wasOn = diggingOn
+  diggingOn = true
+  if (!wasOn) log(`Digging started (${source}).`)
+  launchDiggingLoop()
+  return true // already digging is still a success for replies
 }
 
-function stopMining (source) {
-  if (!miningOn) return false
-  miningOn = false
-  miningGeneration++
-  miningLoopFor = null
+function stopDigging (source) {
+  if (!diggingOn) return false
+  diggingOn = false
+  diggingGeneration++
+  diggingLoopFor = null
   try { if (bot) bot.stopDigging() } catch (e) { /* ignore */ }
-  log(`Mining stopped (${source}).`)
+  log(`Digging stopped (${source}).`)
   return true
 }
 
@@ -622,8 +622,8 @@ async function dropAll (source) {
 }
 
 /* ---------- whisper control (/msg) ---------- */
-//   /msg <bot> mine         -> start mining, reply "mining start"
-//   /msg <bot> mining stop  -> stop mining,  reply "mining stop"
+//   /msg <bot> dig         -> start digging, reply "digging start"
+//   /msg <bot> digging stop  -> stop digging,  reply "digging stop"
 //   /msg <bot> drop all     -> drop everything, reply "All items dropped."
 // Only MSG_ALLOWLIST may do this; everyone else is silently ignored. The
 // same whisper can arrive via the 'whisper' event AND the messagestr
@@ -644,12 +644,12 @@ function handleWhisper (username, message, via) {
     lastWhisperCmd = { key, at: now }
     if (!bot || !bot.entity) return
     const reply = (text) => { try { botSay(`/msg ${username} ${text}`) } catch (e) { /* ignore */ } }
-    if (cmd.action === 'mine-start') {
-      startMining(`whisper:${username}`)
-      reply('mining start')
-    } else if (cmd.action === 'mine-stop') {
-      stopMining(`whisper:${username}`)
-      reply('mining stop')
+    if (cmd.action === 'dig-start') {
+      startDigging(`whisper:${username}`)
+      reply('digging start')
+    } else if (cmd.action === 'dig-stop') {
+      stopDigging(`whisper:${username}`)
+      reply('digging stop')
     } else if (cmd.action === 'drop-all') {
       dropAll(`whisper:${username}`)
         .then(() => reply('All items dropped.'))
@@ -1053,7 +1053,7 @@ async function replyStatus (msg) {
     if (card) {
       const sent = await msg.reply({ files: [{ attachment: card, name: 'status.png' }] })
       scheduleCardDelete(sent)
-      log(`Discord status card -> bot at ${x} ${y} ${z}, HP ${health}, food ${food}, mining ${miningOn ? 'ON' : 'OFF'}, ${invPairs.length} inventory types.`)
+      log(`Discord status card -> bot at ${x} ${y} ${z}, HP ${health}, food ${food}, digging ${diggingOn ? 'ON' : 'OFF'}, ${invPairs.length} inventory types.`)
       return
     }
   } catch (e) {
@@ -1067,7 +1067,7 @@ async function replyStatus (msg) {
     `Block: ${blockName}`,
     `Health: ${health === null ? 'N/A' : health + '/20'}`,
     `Hunger: ${food === null ? 'N/A' : food + '/20'}`,
-    `Mining: ${miningOn ? 'ON' : 'OFF'}`,
+    `Digging: ${diggingOn ? 'ON' : 'OFF'}`,
     `Nearby Players: ${nearbyPlayers.length ? nearbyPlayers.join(', ') : 'N/A'}`,
     `Nearby Entities: ${entityList.length ? entityList.join(', ') : 'N/A'}`,
     `Inventory: ${invList.length ? invList.join(', ') : 'Empty'}`
@@ -1130,17 +1130,17 @@ async function startDiscord () {
         await replyStatus(msg)
         return
       }
-      if (parsed.type === 'mine-toggle') {
+      if (parsed.type === 'dig-toggle') {
         if (!bot || !bot.entity) {
           await msg.reply('MC bot is not connected right now, try again in a bit.').catch(() => {})
           return
         }
-        if (miningOn) {
-          stopMining(`discord:${msg.author.username || msg.author.id}`)
-          await msg.reply('⛏️ Mining stopped.').catch(() => {})
+        if (diggingOn) {
+          stopDigging(`discord:${msg.author.username || msg.author.id}`)
+          await msg.reply('⛏️ Digging stopped.').catch(() => {})
         } else {
-          startMining(`discord:${msg.author.username || msg.author.id}`)
-          await msg.reply('⛏️ Mining started.').catch(() => {})
+          startDigging(`discord:${msg.author.username || msg.author.id}`)
+          await msg.reply('⛏️ Digging started.').catch(() => {})
         }
         return
       }
@@ -1154,7 +1154,7 @@ async function startDiscord () {
         return
       }
       if (parsed.type === 'unknown-command') {
-        await msg.reply('Commands: !mine (toggle mining) | !drop all | !p / playerlist | !s / status — anything else typed here goes straight to in-game chat (slash commands like /rtp run in game).').catch(() => {})
+        await msg.reply('Commands: !dig (toggle digging) | !drop all | !p / playerlist | !s / status — anything else typed here goes straight to in-game chat (slash commands like /rtp run in game).').catch(() => {})
         return
       }
       // Plain message -> game chat exactly as typed (bridge). A leading
@@ -1209,15 +1209,15 @@ module.exports = {
   startDiscord,
   buildPlayerlistCard,
   buildStatusCard,
-  startMining,
-  stopMining,
-  resumeMiningIfWanted,
-  isMiningOn: () => miningOn,
+  startDigging,
+  stopDigging,
+  resumeDiggingIfWanted,
+  isDiggingOn: () => diggingOn,
   getBot: () => bot,
-  // test-only hooks (test/mining-resume.test.js, test/pickaxe-repair.test.js)
+  // test-only hooks (test/digging-resume.test.js, test/pickaxe-repair.test.js)
   _setBotForTest: (fake) => { bot = fake },
   _handleDisconnectForTest: handleDisconnect,
-  _miningLoopFor: () => miningLoopFor,
+  _diggingLoopFor: () => diggingLoopFor,
   _setDiscordChannelForTest: (fake) => { discordChannel = fake; discordGeneralChannel = fake },
   _setRepairTimingForTest: (t) => { Object.assign(repairTiming, t) }
 }
