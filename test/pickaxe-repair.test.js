@@ -1,7 +1,7 @@
 'use strict'
 // XP-bottle pickaxe repair tests.
 //
-// Fake mineflayer bot (same style as test/mining-resume.test.js): digging
+// Fake mineflayer bot (same style as test/digging-resume.test.js): digging
 // consumes 1 durability per dig; throwing a bottle repairs the pickaxe
 // by a fixed amount when `mending` is true. Discord mentions are
 // captured through a fake channel. No server connection.
@@ -88,7 +88,7 @@ function freshChannel () {
 }
 
 async function cleanup () {
-  botModule.stopMining('test-cleanup')
+  botModule.stopDigging('test-cleanup')
   botModule._setBotForTest(null)
   await sleep(80) // let any loop observe the generation bump and exit
 }
@@ -106,17 +106,17 @@ async function main () {
     assert.strictEqual(remainingDurability(null), null)
   })
 
-  // 1. Durability hits 15 while mining -> repair to full -> mining resumes.
+  // 1. Durability hits 15 while digging -> repair to full -> digging resumes.
   {
     freshChannel()
     const { bot, state } = makeFakeBot({ pickaxeRemaining: 16, bottles: 64, repairPerBottle: 10 })
     botModule._setBotForTest(bot)
-    botModule.startMining('test')
+    botModule.startDigging('test')
     await waitFor(() => state.reachedFull && state.digs >= 4, 'full repair then resumed digging')
-    check('durability <=15 pauses mining, bottles repair to full, mining resumes', () => {
+    check('durability <=15 pauses digging, bottles repair to full, digging resumes', () => {
       assert.strictEqual(state.reachedFull, true)
       assert.ok(state.bottlesThrown >= 9, `expected >=9 bottles, threw ${state.bottlesThrown}`)
-      assert.strictEqual(botModule.isMiningOn(), true)
+      assert.strictEqual(botModule.isDiggingOn(), true)
       assert.strictEqual(mentions.length, 0)
     })
     await cleanup()
@@ -127,9 +127,9 @@ async function main () {
     freshChannel()
     const { bot, state } = makeFakeBot({ pickaxeRemaining: 15, bottles: 64, mending: false })
     botModule._setBotForTest(bot)
-    botModule.startMining('test')
-    await waitFor(() => !botModule.isMiningOn(), 'mining stops when repair does not work')
-    check('no durability gain after 5 bottles stops mining and mentions Tamim', () => {
+    botModule.startDigging('test')
+    await waitFor(() => !botModule.isDiggingOn(), 'digging stops when repair does not work')
+    check('no durability gain after 5 bottles stops digging and mentions Tamim', () => {
       assert.strictEqual(state.bottlesThrown, 5)
       assert.strictEqual(state.digs, 0)
       assert.strictEqual(mentions.length, 1)
@@ -139,16 +139,16 @@ async function main () {
     await cleanup()
   }
 
-  // 3. Bottles run out above 15 -> resume mining, no mention.
+  // 3. Bottles run out above 15 -> resume digging, no mention.
   {
     freshChannel()
     const { bot, state } = makeFakeBot({ pickaxeRemaining: 15, bottles: 3, repairPerBottle: 10 })
     botModule._setBotForTest(bot)
-    botModule.startMining('test')
-    await waitFor(() => state.digs >= 2, 'mining resumes after bottles run out above 15')
-    check('bottles out but durability above 15 resumes mining', () => {
+    botModule.startDigging('test')
+    await waitFor(() => state.digs >= 2, 'digging resumes after bottles run out above 15')
+    check('bottles out but durability above 15 resumes digging', () => {
       assert.strictEqual(state.bottlesThrown, 3)
-      assert.strictEqual(botModule.isMiningOn(), true)
+      assert.strictEqual(botModule.isDiggingOn(), true)
       assert.strictEqual(mentions.length, 0)
     })
     await cleanup()
@@ -159,9 +159,9 @@ async function main () {
     freshChannel()
     const { bot, state } = makeFakeBot({ pickaxeRemaining: 10, bottles: 2, repairPerBottle: 2 })
     botModule._setBotForTest(bot)
-    botModule.startMining('test')
-    await waitFor(() => !botModule.isMiningOn(), 'mining stops when bottles finish low')
-    check('bottles out at <=15 stops mining and mentions Tamim', () => {
+    botModule.startDigging('test')
+    await waitFor(() => !botModule.isDiggingOn(), 'digging stops when bottles finish low')
+    check('bottles out at <=15 stops digging and mentions Tamim', () => {
       assert.strictEqual(state.bottlesThrown, 2)
       assert.strictEqual(state.digs, 0)
       assert.strictEqual(mentions.length, 1)
@@ -176,9 +176,9 @@ async function main () {
     freshChannel()
     const { bot, state } = makeFakeBot({ pickaxeRemaining: 15, bottles: 0 })
     botModule._setBotForTest(bot)
-    botModule.startMining('test')
-    await waitFor(() => !botModule.isMiningOn(), 'mining stops with zero bottles')
-    check('zero bottles at <=15 stops mining and mentions Tamim', () => {
+    botModule.startDigging('test')
+    await waitFor(() => !botModule.isDiggingOn(), 'digging stops with zero bottles')
+    check('zero bottles at <=15 stops digging and mentions Tamim', () => {
       assert.strictEqual(state.bottlesThrown, 0)
       assert.strictEqual(state.digs, 0)
       assert.strictEqual(mentions.length, 1)
@@ -193,13 +193,13 @@ async function main () {
     botModule._setRepairTimingForTest({ throwDelayMs: 5, absorbWaitMs: 40, recheckWaitMs: 40 })
     const { bot, state } = makeFakeBot({ pickaxeRemaining: 15, bottles: 64, repairPerBottle: 1 })
     botModule._setBotForTest(bot)
-    botModule.startMining('test')
+    botModule.startDigging('test')
     await waitFor(() => state.bottlesThrown >= 5, 'repair in progress')
-    botModule.stopMining('test-toggle-off')
+    botModule.stopDigging('test-toggle-off')
     const thrownAtStop = state.bottlesThrown
     await sleep(250)
     check('toggle off mid-repair aborts repair cleanly', () => {
-      assert.strictEqual(botModule.isMiningOn(), false)
+      assert.strictEqual(botModule.isDiggingOn(), false)
       assert.ok(state.bottlesThrown <= thrownAtStop + 1,
         `bottles kept being thrown after stop: ${thrownAtStop} -> ${state.bottlesThrown}`)
       assert.strictEqual(mentions.length, 0)
@@ -213,21 +213,21 @@ async function main () {
     freshChannel()
     const a = makeFakeBot({ pickaxeRemaining: 50, bottles: 64 })
     botModule._setBotForTest(a.bot)
-    botModule.startMining('test')
-    await waitFor(() => a.state.digs >= 1, 'bot A mining')
+    botModule.startDigging('test')
+    await waitFor(() => a.state.digs >= 1, 'bot A digging')
     botModule._handleDisconnectForTest()
     botModule._setBotForTest(null)
     await sleep(80)
-    assert.strictEqual(botModule.isMiningOn(), true)
+    assert.strictEqual(botModule.isDiggingOn(), true)
     const b = makeFakeBot({ pickaxeRemaining: 10, bottles: 64, repairPerBottle: 10 })
     botModule._setBotForTest(b.bot)
-    assert.strictEqual(botModule.resumeMiningIfWanted('test login'), true)
+    assert.strictEqual(botModule.resumeDiggingIfWanted('test login'), true)
     await waitFor(() => b.state.digs >= 1, 'bot B digs after resume')
     check('resume after reconnect repairs first when durability is low', () => {
       assert.ok(b.state.bottlesThrown > 0)
       assert.ok(b.state.durabilityAtFirstDig > 15,
         `first dig at durability ${b.state.durabilityAtFirstDig}, expected >15`)
-      assert.strictEqual(botModule.isMiningOn(), true)
+      assert.strictEqual(botModule.isDiggingOn(), true)
       assert.strictEqual(mentions.length, 0)
     })
     await cleanup()

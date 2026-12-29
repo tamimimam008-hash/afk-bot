@@ -9,7 +9,7 @@ const {
   parsePrivateMessage,
   relayDecision,
   snapToCardinal,
-  miningTargetPos,
+  diggingTargetPos,
   pickaxeTier
 } = require('../lib/panel-commands')
 
@@ -21,9 +21,9 @@ function check (name, fn) {
 }
 
 // ---- Discord panel parsing
-check('!mine toggles mining', () => {
-  assert.deepStrictEqual(parsePanelCommand('!mine'), { type: 'mine-toggle' })
-  assert.deepStrictEqual(parsePanelCommand('  !MINE  '), { type: 'mine-toggle' })
+check('!dig toggles digging', () => {
+  assert.deepStrictEqual(parsePanelCommand('!dig'), { type: 'dig-toggle' })
+  assert.deepStrictEqual(parsePanelCommand('  !DIG  '), { type: 'dig-toggle' })
 })
 check('!drop all drops everything', () => {
   assert.deepStrictEqual(parsePanelCommand('!drop all'), { type: 'drop-all' })
@@ -49,15 +49,15 @@ check('unknown ! command and empty message', () => {
 })
 
 // ---- in-game /msg parsing
-check('/msg mine starts, mining stop stops, drop all drops', () => {
-  assert.deepStrictEqual(parseWhisperCommand('mine'), { action: 'mine-start' })
-  assert.deepStrictEqual(parseWhisperCommand('Mine'), { action: 'mine-start' })
-  assert.deepStrictEqual(parseWhisperCommand('mining stop'), { action: 'mine-stop' })
-  assert.deepStrictEqual(parseWhisperCommand('  mining   stop '), { action: 'mine-stop' })
+check('/msg dig starts, digging stop stops, drop all drops', () => {
+  assert.deepStrictEqual(parseWhisperCommand('dig'), { action: 'dig-start' })
+  assert.deepStrictEqual(parseWhisperCommand('Dig'), { action: 'dig-start' })
+  assert.deepStrictEqual(parseWhisperCommand('digging stop'), { action: 'dig-stop' })
+  assert.deepStrictEqual(parseWhisperCommand('  digging   stop '), { action: 'dig-stop' })
   assert.deepStrictEqual(parseWhisperCommand('drop all'), { action: 'drop-all' })
 })
-check('/msg "mine off" is NOT a command (stop is "mining stop")', () => {
-  assert.strictEqual(parseWhisperCommand('mine off'), null)
+check('/msg "dig off" is NOT a command (stop is "digging stop")', () => {
+  assert.strictEqual(parseWhisperCommand('dig off'), null)
   assert.strictEqual(parseWhisperCommand('hello'), null)
   assert.strictEqual(parseWhisperCommand(''), null)
 })
@@ -79,12 +79,12 @@ check('allowlist accepts Zipp_404 and razzzi only', () => {
 check('Essentials bracket /msg format', () => {
   const opts = { meName: 'Tintin', allowlist: ['Zipp_404', 'razzzi'] }
   assert.deepStrictEqual(
-    parsePrivateMessage('[Zipp_404 -> me] mine', opts),
-    { sender: 'Zipp_404', text: 'mine' }
+    parsePrivateMessage('[Zipp_404 -> me] dig', opts),
+    { sender: 'Zipp_404', text: 'dig' }
   )
   assert.deepStrictEqual(
-    parsePrivateMessage('[ADMIN razzzi -> me] mining stop', opts),
-    { sender: 'razzzi', text: 'mining stop' }
+    parsePrivateMessage('[ADMIN razzzi -> me] digging stop', opts),
+    { sender: 'razzzi', text: 'digging stop' }
   )
   assert.deepStrictEqual(
     parsePrivateMessage('[Zipp_404 -> Tintin] drop all', opts),
@@ -94,8 +94,8 @@ check('Essentials bracket /msg format', () => {
 check('vanilla whisper format and non-private lines', () => {
   const opts = { meName: 'Tintin', allowlist: ['Zipp_404', 'razzzi'] }
   assert.deepStrictEqual(
-    parsePrivateMessage('Zipp_404 whispers to you: mine', opts),
-    { sender: 'Zipp_404', text: 'mine' }
+    parsePrivateMessage('Zipp_404 whispers to you: dig', opts),
+    { sender: 'Zipp_404', text: 'dig' }
   )
   assert.strictEqual(parsePrivateMessage('<Zipp_404> hello everyone', opts), null)
   assert.strictEqual(parsePrivateMessage('Zipp_404 joined the game', opts), null)
@@ -120,18 +120,18 @@ check('cardinal snap straightens diagonal facings to nearest cardinal', () => {
   assert.ok(Math.abs(s.yaw) < 1e-9)
 })
 
-// ---- mining target block (in front, eye level = feet+1)
-check('mining target is the second block in front', () => {
+// ---- digging target block (in front, eye level = feet+1)
+check('digging target is the second block in front', () => {
   assert.deepStrictEqual(
-    miningTargetPos({ x: 100.5, y: 64, z: 200.5 }, { x: 0, z: -1 }),
+    diggingTargetPos({ x: 100.5, y: 64, z: 200.5 }, { x: 0, z: -1 }),
     { x: 100, y: 65, z: 199 }
   )
   assert.deepStrictEqual(
-    miningTargetPos({ x: -10.2, y: 70.9, z: 5.8 }, { x: 1, z: 0 }),
+    diggingTargetPos({ x: -10.2, y: 70.9, z: 5.8 }, { x: 1, z: 0 }),
     { x: -10, y: 71, z: 5 }
   )
   assert.deepStrictEqual(
-    miningTargetPos({ x: 0.1, y: 64, z: 0.1 }, { x: 0, z: 1 }),
+    diggingTargetPos({ x: 0.1, y: 64, z: 0.1 }, { x: 0, z: 1 }),
     { x: 0, y: 65, z: 1 }
   )
 })
@@ -165,7 +165,7 @@ check('relay decision still drops whispers, echoes and the login command', () =>
     lastBotSayAt: 100000,
     now: 101000
   }
-  const w = relayDecision('[Zipp_404 -> Tintin] mine', opts)
+  const w = relayDecision('[Zipp_404 -> Tintin] dig', opts)
   assert.strictEqual(w.action, 'whisper')
   assert.strictEqual(w.sender, 'Zipp_404')
   assert.strictEqual(relayDecision('hello from panel', opts).action, 'skip')
