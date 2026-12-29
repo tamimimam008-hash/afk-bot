@@ -1,0 +1,16 @@
+{
+  "dependencies": {
+    "discord.js": "^14.16.3",
+    "mineflayer": "^4.39.0",
+    "sharp": "^0.35.5"
+  },
+  "description": "AFK/mining bot for Tamim Bhai (Zipp_404) on HavenCraft, controlled from a private Discord #bot-panel",
+  "main": "bot.js",
+  "name": "afk-bot",
+  "private": true,
+  "scripts": {
+    "start": "node bot.js",
+    "test": "node test/logic.test.js && node test/mining-resume.test.js"
+  },
+  "version": "1.0.0"
+}
