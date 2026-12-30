@@ -12,6 +12,11 @@ const {
   diggingTargetPos,
   pickaxeTier
 } = require('../lib/panel-commands')
+const {
+  formatRelayLine,
+  formatPrivateMessage,
+  sanitizeMentions
+} = require('../lib/relay-format')
 
 let passed = 0
 function check (name, fn) {
@@ -156,7 +161,7 @@ check('server bracket messages relay to Discord', () => {
   assert.strictEqual(relayDecision('ELITE Zipp_404 » hello', opts).action, 'relay')
 })
 
-check('relay decision still drops whispers, echoes and the login command', () => {
+check('relay decision marks whispers, drops echoes and the login command', () => {
   const opts = {
     meName: 'Tintin',
     allowlist: ['Zipp_404', 'razzzi'],
@@ -171,6 +176,41 @@ check('relay decision still drops whispers, echoes and the login command', () =>
   assert.strictEqual(relayDecision('hello from panel', opts).action, 'skip')
   assert.strictEqual(relayDecision('/login secret', opts).action, 'skip')
   assert.strictEqual(relayDecision('', opts).action, 'skip')
+})
+
+
+// ---- Madara-style relay format (lib/relay-format.js)
+check('player chat relays as <Name> message, rank/team tags stripped', () => {
+  assert.strictEqual(formatRelayLine('Elite ELITE Fardinax » kiyer level').text, '<Fardinax> kiyer level')
+  assert.strictEqual(formatRelayLine('PLAYER NAPA_EXTEND [Newbie] » srry').text, '<NAPA_EXTEND> srry')
+  assert.strictEqual(formatRelayLine('[ADMIN] SaimongamerZ » hi').text, '<SaimongamerZ> hi')
+  assert.strictEqual(formatRelayLine('MEDIA Exoriccc [ELITE] » hello').text, '<Exoriccc> hello')
+  assert.strictEqual(formatRelayLine('<Zipp_404> hello').text, '<Zipp_404> hello')
+  // known sender never duplicates the decorated prefix
+  assert.strictEqual(
+    formatRelayLine('PLAYER SABBIR8790 [Newbie] » yoo', 'SABBIR8790').text,
+    '<SABBIR8790> yoo')
+})
+
+check('broadcast/ban/server/join-leave lines pass through readable', () => {
+  for (const line of [
+    '[Server] Restart in 5 minutes',
+    'Nether opens in 10 minutes!',
+    'DEADLIESTkiller was banned by ULTRON',
+    'Zipp_404 joined the game',
+    'Zipp_404 left the game',
+    '<TEAM> NAPA_EXTEND has joined team LEAGUE'
+  ]) {
+    const r = formatRelayLine(line)
+    assert.strictEqual(r.text, line)
+    assert.strictEqual(r.isPlayerChat, false)
+  }
+})
+
+check('private messages relay marked [PM], mentions cannot ping', () => {
+  assert.strictEqual(formatPrivateMessage('Zipp_404', 'dig'), '[PM] <Zipp_404> dig')
+  assert.strictEqual(formatPrivateMessage('razzzi', 'hello @everyone'), '[PM] <razzzi> hello @everyone')
+  assert.strictEqual(sanitizeMentions('hi @everyone'), 'hi @\u200beveryone')
 })
 
 console.log(`\nAll ${passed} logic tests passed.`)
