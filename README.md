@@ -31,12 +31,25 @@ Special commands:
 | `!p` or `playerlist` | Online players card (auto-deletes after 1 minute) |
 | `!s` or `status` | Status card with position, health, hunger, nearby players/entities and the bot's inventory (auto-deletes after 1 minute) |
 
-Game chat is relayed back into the panel.
+Everything in game is relayed back into the panel — it is the single
+main channel:
+
+- Player chat in Madara style: `<PlayerName> message` (rank/team tags
+  stripped).
+- Broadcasts, bans, server/system lines and join/leave lines, readable
+  as-is.
+- Private messages to the bot, clearly marked:
+  `[PM] <PlayerName> message`. (The /msg commands below still work;
+  the PM is shown in the panel as well.)
+
+The `#general-chat` channel receives **only** one thing: the Tamim
+mention alert when XP bottles finish / pickaxe repair fails (see
+below). Nothing else is ever sent there.
 
 ## In-game /msg commands
 
 Only **Zipp_404** and **razzzi** can drive the bot by whisper; everyone
-else is silently ignored.
+else's commands are ignored (their PM still shows in the panel).
 
 | /msg command | What it does |
 | --- | --- |

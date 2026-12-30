@@ -5,15 +5,21 @@
 // Built from the proven Madara_1ea lifecycle (AuthMe login, Render health
 // server, spawn watchdog, reconnect ladder, Discord bridge, playerlist /
 // status image cards) with everything else stripped out: NO PvP, NO
-// anti-AFK (HavenCraft has no AFK kick), NO mention alerts, NO join/leave
-// pings.
+// anti-AFK (HavenCraft has no AFK kick).
 //
 // Behaviour:
 //   - Stands AFK in game. Chunk view distance 2 (Render bandwidth).
-//   - Discord #bot-panel is fully linked in-game chat: plain text typed
-//     there goes to game chat exactly as typed, so "/rtp" (or any slash
-//     command) runs as an in-game command. The panel has NO user
-//     allowlist — the Discord server is private.
+//   - Discord #bot-panel is the single main channel, fully linked
+//     in-game chat: ALL in-game lines relay there — player chat in
+//     Madara style "<PlayerName> message" (rank/tags stripped),
+//     broadcasts, bans, server/system lines, join/leave, and private
+//     messages to the bot marked "[PM] <PlayerName> message". Plain
+//     text typed in the panel goes to game chat exactly as typed, so
+//     "/rtp" (or any slash command) runs as an in-game command. The
+//     panel has NO user allowlist — the Discord server is private.
+//   - Discord #general-chat receives ONLY the Tamim mention alert when
+//     XP bottles finish / pickaxe repair fails at durability 15.
+//     Nothing else is ever sent there.
 //   - Special Discord commands: !dig (toggle digging), !drop all,
 //     !p / playerlist and !s / status cards (status also shows the
 //     bot's inventory; cards auto-delete after 1 minute).
@@ -32,7 +38,7 @@
 //     XP into it, until fully repaired — then digging resumes by itself.
 //     If repair does not work (no Mending) or the XP bottles run out
 //     with durability still low, digging stops and Tamim is mentioned in
-//     the Discord panel. The pickaxe is never allowed to break.
+//     #general-chat. The pickaxe is never allowed to break.
 //
 // Configuration: everything is hardcoded below EXCEPT three secrets /
 // identity values, which come from environment variables (Render):
@@ -47,13 +53,13 @@ const {
   isAllowedMcName,
   parsePanelCommand,
   parseWhisperCommand,
-  parsePrivateMessage,
   relayDecision,
   snapToCardinal,
   diggingTargetPos,
   pickaxeTier,
   remainingDurability
 } = require('./lib/panel-commands')
+const { formatRelayLine, formatPrivateMessage } = require('./lib/relay-format')
 
 // ------------------------------------------------------------- config
 const MC_HOST = 'mc.hvnbd.net'
@@ -178,6 +184,9 @@ function startBot () {
   bot.on('spawn', () => {
     if (spawnWatchdogTimer) { clearTimeout(spawnWatchdogTimer); spawnWatchdogTimer = null }
     log(`Spawned. Server version: ${bot.version}`)
+    // Join/leave event relay arms after the initial tab-list burst;
+    // real joins in that window still relay via messagestr.
+    joinLeaveRelayReadyAt = Date.now() + 10000
     failCount = 0
     lastLoginSent = 0
     setTimeout(sendLogin, 4000)
@@ -205,16 +214,29 @@ function startBot () {
     }
   })
 
-  // Vanilla/Paper whisper event -> /msg control (allowlisted only).
+  // Vanilla/Paper whisper event -> relay to panel as [PM] + /msg
+  // control (allowlisted only). The same PM may also arrive via
+  // messagestr; relayPrivateMessage dedupes it.
   bot.on('whisper', (username, message) => {
+    relayPrivateMessage(username, message)
     handleWhisper(username, message, 'whisper-event')
+  })
+
+  // Join/leave -> panel. The server usually also prints a join/leave
+  // line that messagestr relays; these events are the guarantee, and
+  // relayJoinLeave dedupes against the messagestr line.
+  bot.on('playerJoined', (player) => {
+    if (player && player.username) relayJoinLeave(player.username, 'joined')
+  })
+  bot.on('playerLeft', (player) => {
+    if (player && player.username) relayJoinLeave(player.username, 'left')
   })
 
   // Raw-message fallback: some servers use custom chat formats that
   // mineflayer's 'chat' event doesn't parse. This keeps the login-prompt
   // detection, the whisper control (Essentials-style /msg formats) and
-  // the Discord relay working on those servers too. Whispers are either
-  // commands or dropped silently — never relayed as public chat.
+  // the Discord relay working on those servers too. Private messages
+  // relay to the panel marked [PM]; everything else relays as-is.
   bot.on('messagestr', (msgStr, _pos, _orig, sender) => {
     try {
       const s = (msgStr || '').trim()
@@ -235,8 +257,9 @@ function startBot () {
       })
       if (decision.action === 'skip') return
       if (decision.action === 'whisper') {
+        relayPrivateMessage(senderName || decision.sender, decision.text)
         handleWhisper(senderName || decision.sender, decision.text, 'messagestr')
-        return // whispers are never relayed as public chat
+        return
       }
       // AuthMe rejected the login -> log it.
       if (/wrong password|incorrect password|not registered|login failed/i.test(s)) {
@@ -251,8 +274,10 @@ function startBot () {
       if (/successfully logged|logged in successfully|you are now logged/i.test(s)) {
         resumeDiggingIfWanted('AuthMe login')
       }
-      // relay -> Discord, with the sender's in-game name when known
-      const out = senderName ? `<${senderName}> ${s}` : prettyRelay(s)
+      // relay -> Discord panel: player chat Madara style, system /
+      // broadcast / ban / join-leave lines readable as-is.
+      const out = formatRelayLine(s, senderName).text
+      noteRelayedLine(out)
       sendToDiscord(sanitize(out))
     } catch (e) { /* ignore */ }
   })
@@ -668,27 +693,46 @@ function sanitize (s) {
 }
 function sendToDiscord (text) {
   if (!discordChannel) return
-  discordChannel.send(String(text).slice(0, 1900)).catch(() => {})
+  // Panel only, and relayed text can never ping anyone.
+  discordChannel.send({
+    content: String(text).slice(0, 1900),
+    allowedMentions: { parse: [] }
+  }).catch(() => {})
 }
 
-// Turn HavenCraft-style "RANK name » message" into clean "<name> message".
-// Anything else (auctions, join/leave, system) is passed through as-is.
-function prettyRelay (s) {
-  const clean = String(s).replace(/§[0-9a-fk-or]/gi, '')
-  const m = clean.match(/^(.*?)»\s*([\s\S]*)$/)
-  if (m) {
-    const tokens = m[1].trim().split(/\s+/)
-    let name = tokens[tokens.length - 1] || ''
-    name = name.replace(/^[^a-zA-Z0-9_]+/, '').replace(/[^a-zA-Z0-9_]+$/, '')
-    if (name) return `<${name}> ${m[2].trim()}`
+// Private message TO the bot -> panel, marked [PM]. The same PM can
+// arrive via the 'whisper' event AND messagestr — relay it once.
+let lastPmRelay = { key: '', at: 0 }
+function relayPrivateMessage (username, message) {
+  if (!username || username === env.username) return
+  const key = String(username).toLowerCase() + '|' + String(message || '')
+  const now = Date.now()
+  if (lastPmRelay.key === key && now - lastPmRelay.at < 3000) return
+  lastPmRelay = { key, at: now }
+  sendToDiscord(sanitize(formatPrivateMessage(username, message)))
+}
+
+// Join/leave relay: remember lines messagestr already relayed so the
+// playerJoined/playerLeft event does not double-post the same join.
+let joinLeaveRelayReadyAt = 0
+const recentRelayLines = [] // { text, at }
+function noteRelayedLine (text) {
+  const now = Date.now()
+  recentRelayLines.push({ text: String(text).toLowerCase(), at: now })
+  while (recentRelayLines.length && now - recentRelayLines[0].at > 10000) {
+    recentRelayLines.shift()
   }
-  return clean.trim()
 }
-
-// Detect a private message TO the bot: /msg or /r (reply). Parsing lives
-// in lib/panel-commands.js (parsePrivateMessage) so it is unit-testable.
-function privateMsgInfo (s) {
-  return parsePrivateMessage(s, { meName: env.username, allowlist: MSG_ALLOWLIST })
+function relayJoinLeave (username, verb) {
+  if (!username || username === env.username) return
+  if (Date.now() < joinLeaveRelayReadyAt) return // initial tab-list burst
+  // Give the server's own join/leave line a moment to relay first.
+  setTimeout(() => {
+    const name = String(username).toLowerCase()
+    const already = recentRelayLines.some(
+      (l) => l.text.includes(name) && l.text.includes(verb))
+    if (!already) sendToDiscord(sanitize(`${username} ${verb} the game`))
+  }, 800)
 }
 
 // Resolve a chat packet sender UUID -> player name via the tab list.
