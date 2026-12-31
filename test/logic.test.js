@@ -40,6 +40,17 @@ check('playerlist / !p and status / !s cards', () => {
   assert.deepStrictEqual(parsePanelCommand('status'), { type: 'status' })
   assert.deepStrictEqual(parsePanelCommand('!s'), { type: 'status' })
 })
+check('/login and /logout panel commands, exact match only', () => {
+  assert.deepStrictEqual(parsePanelCommand('/login'), { type: 'login' })
+  assert.deepStrictEqual(parsePanelCommand('!login'), { type: 'login' })
+  assert.deepStrictEqual(parsePanelCommand('  /LOGIN  '), { type: 'login' })
+  assert.deepStrictEqual(parsePanelCommand('/logout'), { type: 'logout' })
+  assert.deepStrictEqual(parsePanelCommand('!logout'), { type: 'logout' })
+  assert.deepStrictEqual(parsePanelCommand('  !LOGOUT  '), { type: 'logout' })
+  // "/login <password>" is an AuthMe command for the game, not panel login.
+  assert.deepStrictEqual(parsePanelCommand('/login secret'), { type: 'relay', text: '/login secret' })
+  assert.deepStrictEqual(parsePanelCommand('/logout now'), { type: 'relay', text: '/logout now' })
+})
 check('plain text relays exactly as typed, slash commands included', () => {
   assert.deepStrictEqual(parsePanelCommand('hello everyone'), { type: 'relay', text: 'hello everyone' })
   assert.deepStrictEqual(parsePanelCommand('/rtp'), { type: 'relay', text: '/rtp' })
