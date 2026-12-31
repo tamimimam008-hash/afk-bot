@@ -65,7 +65,7 @@ const {
   pickaxeTier,
   remainingDurability
 } = require('./lib/panel-commands')
-const { formatRelayLine, formatPrivateMessage } = require('./lib/relay-format')
+const { formatRelayLine, formatPrivateMessage } = require('./lib/relay-format'); const { createMissionRunner } = require('./lib/tintin_mission-runner')
 
 // ------------------------------------------------------------- config
 const MC_HOST = 'mc.hvnbd.net'
@@ -1335,7 +1335,7 @@ process.on('SIGTERM', () => {
 
 if (require.main === module) {
   startDiscord()
-  startBot()
+  startBot(); const missions = createMissionRunner({ getBot: () => bot, isLoggedOut: () => loggedOut, username: 'Tintin', log, notify: (msg) => sendToDiscord(msg) }); missions.start()
 }
 
 // Test hooks (used by test/ and scripts/; harmless in production).
