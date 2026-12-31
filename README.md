@@ -30,6 +30,13 @@ Special commands:
 | `!drop all` | Drop the whole inventory in the facing direction |
 | `!p` or `playerlist` | Online players card (auto-deletes after 1 minute) |
 | `!s` or `status` | Status card with position, health, hunger, nearby players/entities and the bot's inventory (auto-deletes after 1 minute) |
+| `/logout` or `!logout` | Leave the server and stay offline — hosting and Discord stay online, no auto-reconnect, digging stops (its on/off state is kept). Frees the account for use from a launcher |
+| `/login` or `!login` | Join the server again — AuthMe login runs, AFK resumes, and digging resumes only if it was ON before the logout |
+
+While logged out, any other panel message just gets a
+`Bot is offline. Send /login to join again.` reply. `/login` and
+`/logout` are exact-match only: typing `/login <password>` in the
+panel still relays to the game as an AuthMe command.
 
 Everything in game is relayed back into the panel — it is the single
 main channel:

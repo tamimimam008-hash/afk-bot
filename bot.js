@@ -22,7 +22,13 @@
 //     Nothing else is ever sent there.
 //   - Special Discord commands: !dig (toggle digging), !drop all,
 //     !p / playerlist and !s / status cards (status also shows the
-//     bot's inventory; cards auto-delete after 1 minute).
+//     bot's inventory; cards auto-delete after 1 minute), /logout
+//     (or !logout) to leave the server and stay offline — hosting
+//     and Discord stay online, no auto-reconnect, digging stops but
+//     its on/off state is kept — and /login (or !login) to join
+//     again (AuthMe login runs, AFK resumes, and digging resumes
+//     only if it was ON before the logout). While logged out, any
+//     other panel message just gets an offline reply.
 //   - In-game /msg commands, ONLY from Zipp_404 and razzzi:
 //     "dig" -> start ("digging start" reply), "digging stop" -> stop,
 //     "drop all" -> drop everything ("All items dropped." reply).
@@ -126,6 +132,8 @@ if (process.env.PORT) {
 
 let failCount = 0
 let bot = null
+let loggedOut = false // true after panel /logout: stay offline, no auto-reconnect
+let lastLogoutAt = 0
 let spawnWatchdogTimer = null // forces a reconnect if a connection hangs before spawn
 let reconnectScheduled = false // prevents double-scheduling when kick+end fire together
 let lastLoginSent = 0
@@ -138,6 +146,7 @@ function botSay (text) {
 }
 
 function sendLogin () {
+  if (loggedOut || !bot) return
   if (!env.loginCommand) {
     log('Cannot login: MC_LOGIN_CMD secret is not set!')
     return
@@ -152,6 +161,16 @@ function sendLogin () {
 }
 
 function startBot () {
+  if (loggedOut) {
+    log('Minecraft connection not started: bot is logged out (panel /login joins again).')
+    return
+  }
+  if (bot) {
+    // Already connected/connecting (e.g. a reconnect timer firing
+    // right after a panel /login) — never run two bots at once.
+    log('Minecraft connection not started: a bot instance already exists.')
+    return
+  }
   if (!env.username || !env.loginCommand) {
     log('Minecraft connection not started: MC_USER and/or MC_LOGIN_CMD missing.')
     return
@@ -283,12 +302,16 @@ function startBot () {
   })
 
   bot.on('kicked', (reason) => {
+    if (loggedOut) { log('Kicked after panel /logout, staying offline.'); return }
+    if (bot && bot !== thisBot) return // stale event from a replaced connection
     log('KICKED: ' + JSON.stringify(reason).slice(0, 300))
     scheduleReconnect()
   })
 
   bot.on('error', (err) => log('ERROR: ' + err.message))
   bot.on('end', () => {
+    if (loggedOut) { log('Connection ended after panel /logout, staying offline.'); return }
+    if (bot && bot !== thisBot) return // stale event from a replaced connection
     log('Connection ended.')
     scheduleReconnect()
   })
@@ -296,6 +319,13 @@ function startBot () {
 
 /* ---------- reconnect logic ---------- */
 function scheduleReconnect () {
+  if (loggedOut) {
+    // Panel /logout: hosting and Discord stay online, the bot stays
+    // out of the game. No auto-reconnect.
+    if (spawnWatchdogTimer) { clearTimeout(spawnWatchdogTimer); spawnWatchdogTimer = null }
+    bot = null
+    return
+  }
   if (reconnectScheduled) return // kick+end (or the watchdog) can race here
   if (!env.username || !env.loginCommand) return // nothing to reconnect
   reconnectScheduled = true
@@ -308,6 +338,55 @@ function scheduleReconnect () {
   const delay = RETRY_LADDER_MS[Math.min(failCount, RETRY_LADDER_MS.length) - 1]
   log(`Reconnecting in ${delay / 1000}s ... (consecutive fails: ${failCount})`)
   setTimeout(() => { reconnectScheduled = false; startBot() }, delay)
+}
+
+/* ---------- panel /logout + /login ---------- */
+// /logout: quit the Minecraft server and stay offline. Hosting and
+// Discord stay online; nothing auto-reconnects. Digging stops, but
+// its on/off state is kept, so /login resumes digging only if it was
+// ON before the logout. This frees the account so it can be used
+// from a launcher; /login joins again.
+function logoutBot () {
+  if (loggedOut) {
+    sendToDiscord('Bot is already logged out. Send /login to join again.')
+    return
+  }
+  loggedOut = true
+  lastLogoutAt = Date.now()
+  reconnectScheduled = false
+  if (spawnWatchdogTimer) { clearTimeout(spawnWatchdogTimer); spawnWatchdogTimer = null }
+  // Stop the digging loop but KEEP the digging state (same as a
+  // disconnect), so the next /login resumes it if it was ON.
+  handleDisconnect()
+  const old = bot
+  bot = null
+  try { if (old) old.stopDigging() } catch (e) { /* ignore */ }
+  try { if (old) old.quit('Logged out from Discord panel') } catch (e) { /* already gone */ }
+  log('Bot logged out. Send /login to join again.')
+  sendToDiscord('Bot logged out. Send /login to join again.')
+}
+
+// /login: join the server again. Spawn handling sends the AuthMe
+// login, AFK resumes, and digging resumes if it was ON before the
+// logout (spawn/AuthMe-login resume paths); if digging was OFF it
+// stays OFF.
+function loginBot () {
+  if (!loggedOut) {
+    sendToDiscord(bot && bot.entity
+      ? 'Bot is already logged in.'
+      : 'Bot is already joining, give it a moment.')
+    return
+  }
+  loggedOut = false
+  failCount = 0
+  reconnectScheduled = false
+  log('Logging in again...')
+  sendToDiscord('Logging in again...')
+  // Give the old session a moment to clear so the server does not
+  // see a duplicate login right after a /logout.
+  const wait = Math.max(0, 2000 - (Date.now() - lastLogoutAt))
+  if (wait > 0) setTimeout(startBot, wait)
+  else startBot()
 }
 
 /* ---------- digging ---------- */
@@ -582,7 +661,7 @@ async function diggingLoop (generation) {
 // re-snaps the cardinal facing and re-equips the best pickaxe, so a resume
 // after reconnect needs nothing else.
 function launchDiggingLoop () {
-  if (!diggingOn || !bot || !bot.entity) return false
+  if (loggedOut || !diggingOn || !bot || !bot.entity) return false
   if (diggingLoopFor === bot) return true // already running on this connection
   diggingLoopFor = bot
   diggingGeneration++
@@ -593,7 +672,7 @@ function launchDiggingLoop () {
 // Called after spawn + AuthMe login on a (re)join: if digging was left ON,
 // resume it automatically.
 function resumeDiggingIfWanted (reason) {
-  if (!diggingOn) return false
+  if (loggedOut || !diggingOn) return false
   if (launchDiggingLoop()) {
     log(`Digging resumed automatically (${reason}).`)
     return true
@@ -1166,6 +1245,18 @@ async function startDiscord () {
       // panel may control the bot.
       const parsed = parsePanelCommand(msg.content)
       if (parsed.type === 'ignore') return
+      if (parsed.type === 'login') {
+        loginBot()
+        return
+      }
+      if (loggedOut) {
+        await msg.reply('Bot is offline. Send /login to join again.').catch(() => {})
+        return
+      }
+      if (parsed.type === 'logout') {
+        logoutBot()
+        return
+      }
       if (parsed.type === 'playerlist') {
         await replyPlayerList(msg)
         return
@@ -1198,7 +1289,7 @@ async function startDiscord () {
         return
       }
       if (parsed.type === 'unknown-command') {
-        await msg.reply('Commands: !dig (toggle digging) | !drop all | !p / playerlist | !s / status — anything else typed here goes straight to in-game chat (slash commands like /rtp run in game).').catch(() => {})
+        await msg.reply('Commands: !dig (toggle digging) | !drop all | !p / playerlist | !s / status | /logout (leave server, stay offline) | /login (join again) — anything else typed here goes straight to in-game chat (slash commands like /rtp run in game).').catch(() => {})
         return
       }
       // Plain message -> game chat exactly as typed (bridge). A leading
@@ -1257,6 +1348,9 @@ module.exports = {
   stopDigging,
   resumeDiggingIfWanted,
   isDiggingOn: () => diggingOn,
+  isLoggedOut: () => loggedOut,
+  logoutBot,
+  loginBot,
   getBot: () => bot,
   // test-only hooks (test/digging-resume.test.js, test/pickaxe-repair.test.js)
   _setBotForTest: (fake) => { bot = fake },
